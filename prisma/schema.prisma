@@ -1,0 +1,164 @@
+// DSA Problems Platform — Prisma schema
+// Three groups of models:
+//   1. Content  — seeded from the normalized DSA dataset, read-only at runtime
+//   2. Auth     — Auth.js (NextAuth v5) standard tables via the Prisma adapter
+//   3. Tracking — per-user progress (solved / review / notes)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// 1. CONTENT (seeded)
+// ---------------------------------------------------------------------------
+
+model Difficulty {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique // EASY | MEDIUM | HARD
+  problems Problem[]
+}
+
+model Company {
+  id       Int              @id @default(autoincrement())
+  name     String           @unique
+  problems ProblemCompany[]
+}
+
+model Topic {
+  id       Int            @id @default(autoincrement())
+  name     String         @unique
+  problems ProblemTopic[]
+}
+
+model Problem {
+  id             Int     @id @default(autoincrement())
+  title          String
+  acceptanceRate Float?
+  link           String? @unique
+
+  difficultyId Int?
+  difficulty   Difficulty? @relation(fields: [difficultyId], references: [id])
+
+  companies  ProblemCompany[]
+  topics     ProblemTopic[]
+  userStates UserProblem[]
+
+  @@index([difficultyId])
+  @@index([title])
+}
+
+model ProblemCompany {
+  problemId Int
+  companyId Int
+  frequency Float?
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, companyId])
+  @@index([companyId])
+  @@index([frequency])
+}
+
+model ProblemTopic {
+  problemId Int
+  topicId   Int
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  topic   Topic   @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, topicId])
+  @@index([topicId])
+}
+
+// ---------------------------------------------------------------------------
+// 2. AUTH (Auth.js v5 Prisma adapter)
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          String    @default("user") // user | admin
+  createdAt     DateTime  @default(now())
+
+  accounts   Account[]
+  sessions   Session[]
+  problems   UserProblem[]
+  preference UserPreference?
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// 3. TRACKING (per-user)
+// ---------------------------------------------------------------------------
+
+enum ProblemStatus {
+  TODO
+  SOLVED
+}
+
+model UserProblem {
+  userId       String
+  problemId    Int
+  status       ProblemStatus @default(TODO) // the solved tickbox
+  markedReview Boolean       @default(false) // "revisit later"
+  solvedAt     DateTime?
+  note         String?
+  updatedAt    DateTime      @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, problemId])
+  @@index([userId, status])
+  @@index([userId, markedReview])
+}
+
+model UserPreference {
+  userId          String  @id
+  theme           String? // "light" | "dark" | "system"
+  defaultDifficulty String?
+  pinnedCompanies Int[]   @default([])
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
